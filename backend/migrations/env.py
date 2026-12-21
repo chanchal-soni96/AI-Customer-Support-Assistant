@@ -6,22 +6,18 @@ from alembic import context
 
 from app.core.config import settings
 from app.database.connection import Base
+from app import models
 
-
-# Alembic configuration
 config = context.config
 
-# Configure logging
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# Database models metadata
+# SQLAlchemy model metadata
 target_metadata = Base.metadata
 
 
 def run_migrations_offline() -> None:
-    """Run migrations without creating a database connection."""
-
     context.configure(
         url=settings.DATABASE_URL,
         target_metadata=target_metadata,
@@ -35,9 +31,9 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
-    """Run migrations using a live database connection."""
-
-    configuration = config.get_section(config.config_ini_section)
+    configuration = config.get_section(
+        config.config_ini_section
+    )
 
     configuration["sqlalchemy.url"] = settings.DATABASE_URL
 
