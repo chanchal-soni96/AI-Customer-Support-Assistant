@@ -1,3 +1,4 @@
+
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -5,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.models.user import User, UserRole
 from app.models.ticket import TicketStatus, TicketPriority
 from app.repositories.ticket_repository import TicketRepository
+from app.repositories.user_repository import UserRepository
 
 
 class TicketService:
@@ -57,6 +59,13 @@ class TicketService:
         ):
             raise PermissionError("You cannot access this ticket")
 
+        # Agents can only access tickets assigned to them
+        if (
+            current_user.role == UserRole.AGENT
+            and ticket.assigned_to != current_user.id
+        ):
+            raise PermissionError("This ticket is not assigned to you")
+
         return ticket
 
     @staticmethod
@@ -68,6 +77,57 @@ class TicketService:
             raise PermissionError("Admin access required")
 
         return TicketRepository.get_all(db)
+
+    @staticmethod
+    def assign_ticket(
+        db: Session,
+        ticket_id: UUID,
+        agent_id: UUID,
+        current_user: User,
+    ):
+        if current_user.role != UserRole.ADMIN:
+            raise PermissionError("Only admins can assign tickets")
+
+        ticket = TicketRepository.get_by_id(
+            db=db,
+            ticket_id=ticket_id,
+        )
+
+        if ticket is None:
+            raise LookupError("Ticket not found")
+
+        agent = UserRepository.get_by_id(
+            db=db,
+            user_id=agent_id,
+        )
+
+        if agent is None:
+            raise LookupError("Agent not found")
+
+        if agent.role != UserRole.AGENT:
+            raise ValueError("Tickets can only be assigned to agents")
+
+        if not agent.is_active:
+            raise ValueError("Cannot assign tickets to inactive agents")
+
+        return TicketRepository.assign(
+            db=db,
+            ticket=ticket,
+            agent_id=agent.id,
+        )
+
+    @staticmethod
+    def get_assigned_tickets(
+        db: Session,
+        current_user: User,
+    ):
+        if current_user.role != UserRole.AGENT:
+            raise PermissionError("Only agents can view assigned tickets")
+
+        return TicketRepository.get_by_assignee(
+            db=db,
+            agent_id=current_user.id,
+        )
 
     @staticmethod
     def update_ticket(
