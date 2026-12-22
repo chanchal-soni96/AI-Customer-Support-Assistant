@@ -1,0 +1,164 @@
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
+
+from app.database.connection import get_db
+from app.core.dependencies import get_current_user
+from app.models.user import User
+from app.models.ticket import TicketStatus, TicketPriority
+from app.schemas.ticket import TicketCreate, TicketUpdate, TicketResponse
+from app.services.ticket_service import TicketService
+
+
+router = APIRouter(
+    prefix="/api/v1/tickets",
+    tags=["Tickets"],
+)
+
+
+# Create a ticket
+@router.post(
+    "/",
+    response_model=TicketResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_ticket(
+    ticket_data: TicketCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    try:
+        return TicketService.create_ticket(
+            db=db,
+            customer=current_user,
+            ticket_data=ticket_data,
+        )
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(error),
+        )
+
+
+# Get logged-in customer's tickets
+@router.get(
+    "/my-tickets",
+    response_model=list[TicketResponse],
+)
+def get_my_tickets(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return TicketService.get_customer_tickets(
+        db=db,
+        customer=current_user,
+    )
+
+
+# Get all tickets (admin only)
+@router.get(
+    "/",
+    response_model=list[TicketResponse],
+)
+def get_all_tickets(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    try:
+        return TicketService.get_all_tickets(
+            db=db,
+            current_user=current_user,
+        )
+    except PermissionError as error:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(error),
+        )
+
+
+# Get ticket by ID
+@router.get(
+    "/{ticket_id}",
+    response_model=TicketResponse,
+)
+def get_ticket_by_id(
+    ticket_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    try:
+        return TicketService.get_ticket_by_id(
+            db=db,
+            ticket_id=ticket_id,
+            current_user=current_user,
+        )
+    except LookupError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        )
+    except PermissionError as error:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(error),
+        )
+
+
+# Update ticket (admin only)
+@router.patch(
+    "/{ticket_id}",
+    response_model=TicketResponse,
+)
+def update_ticket(
+    ticket_id: UUID,
+    ticket_data: TicketUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    try:
+        return TicketService.update_ticket(
+            db=db,
+            ticket_id=ticket_id,
+            current_user=current_user,
+            status=ticket_data.status,
+            priority=ticket_data.priority,
+        )
+    except PermissionError as error:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(error),
+        )
+    except LookupError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        )
+
+
+# Delete ticket (admin only)
+@router.delete(
+    "/{ticket_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_ticket(
+    ticket_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    try:
+        TicketService.delete_ticket(
+            db=db,
+            ticket_id=ticket_id,
+            current_user=current_user,
+        )
+    except PermissionError as error:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(error),
+        )
+    except LookupError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        )
