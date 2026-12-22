@@ -102,5 +102,12 @@ class Ticket(Base):
         foreign_keys=[assigned_to],
     )
 
+    messages = relationship(
+    "TicketMessage",
+    back_populates="ticket",
+    cascade="all, delete-orphan",
+    order_by="TicketMessage.created_at",
+)
+
     def __repr__(self) -> str:
         return f"<Ticket(id={self.id}, subject={self.subject})>"
