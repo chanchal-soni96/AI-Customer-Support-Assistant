@@ -1,5 +1,5 @@
 from app.models.user import User, UserRole
-
+from app.models.ticket_message import TicketMessage
 from app.models.ticket import (
     Ticket,
     TicketStatus,
@@ -12,4 +12,5 @@ __all__ = [
     "Ticket",
     "TicketStatus",
     "TicketPriority",
+    "TicketMessage",
 ]

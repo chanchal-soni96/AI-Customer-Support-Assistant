@@ -10,7 +10,7 @@ from sqlalchemy import (
     Enum as SQLEnum,
     func,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy import Uuid
 
 from app.database.base import Base
@@ -77,6 +77,11 @@ class User(Base):
         onupdate=func.now(),
         nullable=False,
     )
+
+    sent_messages = relationship(
+    "TicketMessage",
+    back_populates="sender",
+)
 
     def __repr__(self) -> str:
         return f"<User(id={self.id}, email={self.email})>"
