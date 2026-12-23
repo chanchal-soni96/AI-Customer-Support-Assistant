@@ -1,12 +1,14 @@
+
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 
 from app.models.ticket import Ticket, TicketStatus, TicketPriority
 
 
 class TicketRepository:
+
     @staticmethod
     def create(
         db: Session,
@@ -34,7 +36,6 @@ class TicketRepository:
         ticket_id: UUID,
     ) -> Ticket | None:
         statement = select(Ticket).where(Ticket.id == ticket_id)
-
         return db.scalar(statement)
 
     @staticmethod
@@ -55,7 +56,6 @@ class TicketRepository:
         db: Session,
     ) -> list[Ticket]:
         statement = select(Ticket).order_by(Ticket.created_at.desc())
-
         return list(db.scalars(statement).all())
 
     @staticmethod
@@ -83,6 +83,76 @@ class TicketRepository:
         )
 
         return list(db.scalars(statement).all())
+
+    @staticmethod
+    def search_and_filter(
+        db: Session,
+        search: str | None = None,
+        status: TicketStatus | None = None,
+        priority: TicketPriority | None = None,
+        category: str | None = None,
+        customer_id: UUID | None = None,
+        agent_id: UUID | None = None,
+        page: int = 1,
+        page_size: int = 10,
+    ) -> tuple[list[Ticket], int]:
+
+        statement = select(Ticket)
+
+        # Search tickets by subject
+        if search:
+            statement = statement.where(
+                Ticket.subject.ilike(f"%{search.strip()}%")
+            )
+
+        # Filter by status
+        if status is not None:
+            statement = statement.where(
+                Ticket.status == status
+            )
+
+        # Filter by priority
+        if priority is not None:
+            statement = statement.where(
+                Ticket.priority == priority
+            )
+
+        # Filter by category
+        if category:
+            statement = statement.where(
+                Ticket.category.ilike(f"%{category.strip()}%")
+            )
+
+        # Customer can only see their own tickets
+        if customer_id is not None:
+            statement = statement.where(
+                Ticket.customer_id == customer_id
+            )
+
+        # Agent can only see assigned tickets
+        if agent_id is not None:
+            statement = statement.where(
+                Ticket.assigned_to == agent_id
+            )
+
+        # Count matching tickets before pagination
+        count_statement = select(func.count()).select_from(
+            statement.subquery()
+        )
+
+        total = db.scalar(count_statement) or 0
+
+        # Apply pagination
+        statement = (
+            statement
+            .order_by(Ticket.created_at.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+
+        tickets = list(db.scalars(statement).all())
+
+        return tickets, total
 
     @staticmethod
     def update(

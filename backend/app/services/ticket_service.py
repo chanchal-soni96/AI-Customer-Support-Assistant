@@ -129,6 +129,62 @@ class TicketService:
             agent_id=current_user.id,
         )
 
+
+    @staticmethod
+    def search_tickets(
+        db: Session,
+        current_user: User,
+        search: str | None = None,
+        status: TicketStatus | None = None,
+        priority: TicketPriority | None = None,
+        category: str | None = None,
+        page: int = 1,
+        page_size: int = 10,
+    ):
+        # Admin can search all tickets
+        if current_user.role == UserRole.ADMIN:
+            customer_id = None
+            agent_id = None
+
+        # Customer can search only their own tickets
+        elif current_user.role == UserRole.CUSTOMER:
+            customer_id = current_user.id
+            agent_id = None
+
+        # Agent can search only assigned tickets
+        elif current_user.role == UserRole.AGENT:
+            customer_id = None
+            agent_id = current_user.id
+
+        else:
+            raise PermissionError("You cannot search tickets")
+
+        # Validate pagination
+        if page < 1:
+            raise ValueError("Page must be greater than or equal to 1")
+
+        if page_size < 1 or page_size > 100:
+            raise ValueError("Page size must be between 1 and 100")
+
+        tickets, total = TicketRepository.search_and_filter(
+            db=db,
+            search=search,
+            status=status,
+            priority=priority,
+            category=category,
+            customer_id=customer_id,
+            agent_id=agent_id,
+            page=page,
+            page_size=page_size,
+        )
+
+        return {
+            "items": tickets,
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "total_pages": (total + page_size - 1) // page_size,
+        }
     @staticmethod
     def update_ticket(
         db: Session,

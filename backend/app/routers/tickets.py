@@ -1,3 +1,4 @@
+
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -12,6 +13,7 @@ from app.schemas.ticket import (
     TicketUpdate,
     TicketResponse,
     TicketAssign,
+    TicketPaginatedResponse,
 )
 from app.services.ticket_service import TicketService
 
@@ -60,6 +62,7 @@ def get_my_tickets(
         customer=current_user,
     )
 
+
 # Get tickets assigned to logged-in agent
 @router.get(
     "/assigned-to-me",
@@ -79,6 +82,45 @@ def get_assigned_tickets(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=str(error),
         )
+
+
+# Search, filter and paginate tickets
+@router.get(
+    "/search",
+    response_model=TicketPaginatedResponse,
+)
+def search_tickets(
+    search: str | None = None,
+    status_filter: TicketStatus | None = None,
+    priority: TicketPriority | None = None,
+    category: str | None = None,
+    page: int = 1,
+    page_size: int = 10,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    try:
+        return TicketService.search_tickets(
+            db=db,
+            current_user=current_user,
+            search=search,
+            status=status_filter,
+            priority=priority,
+            category=category,
+            page=page,
+            page_size=page_size,
+        )
+    except PermissionError as error:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(error),
+        )
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(error),
+        )
+
 
 # Get all tickets (admin only)
 @router.get(
@@ -159,6 +201,7 @@ def update_ticket(
             detail=str(error),
         )
 
+
 # Assign or reassign ticket (admin only)
 @router.patch(
     "/{ticket_id}/assign",
@@ -192,7 +235,8 @@ def assign_ticket(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(error),
         )
-    
+
+
 # Delete ticket (admin only)
 @router.delete(
     "/{ticket_id}",
