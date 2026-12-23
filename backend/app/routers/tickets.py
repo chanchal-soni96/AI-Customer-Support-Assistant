@@ -7,7 +7,12 @@ from app.database.connection import get_db
 from app.core.dependencies import get_current_user
 from app.models.user import User
 from app.models.ticket import TicketStatus, TicketPriority
-from app.schemas.ticket import TicketCreate, TicketUpdate, TicketResponse
+from app.schemas.ticket import (
+    TicketCreate,
+    TicketUpdate,
+    TicketResponse,
+    TicketAssign,
+)
 from app.services.ticket_service import TicketService
 
 
@@ -55,6 +60,25 @@ def get_my_tickets(
         customer=current_user,
     )
 
+# Get tickets assigned to logged-in agent
+@router.get(
+    "/assigned-to-me",
+    response_model=list[TicketResponse],
+)
+def get_assigned_tickets(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    try:
+        return TicketService.get_assigned_tickets(
+            db=db,
+            current_user=current_user,
+        )
+    except PermissionError as error:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(error),
+        )
 
 # Get all tickets (admin only)
 @router.get(
@@ -135,7 +159,40 @@ def update_ticket(
             detail=str(error),
         )
 
-
+# Assign or reassign ticket (admin only)
+@router.patch(
+    "/{ticket_id}/assign",
+    response_model=TicketResponse,
+)
+def assign_ticket(
+    ticket_id: UUID,
+    assignment_data: TicketAssign,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    try:
+        return TicketService.assign_ticket(
+            db=db,
+            ticket_id=ticket_id,
+            agent_id=assignment_data.agent_id,
+            current_user=current_user,
+        )
+    except PermissionError as error:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(error),
+        )
+    except LookupError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        )
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(error),
+        )
+    
 # Delete ticket (admin only)
 @router.delete(
     "/{ticket_id}",

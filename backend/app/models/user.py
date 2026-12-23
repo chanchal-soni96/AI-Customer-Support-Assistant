@@ -19,6 +19,7 @@ from app.database.base import Base
 class UserRole(str, PyEnum):
     ADMIN = "admin"
     CUSTOMER = "customer"
+    AGENT = "agent"
 
 
 class User(Base):
@@ -79,8 +80,8 @@ class User(Base):
     )
 
     sent_messages = relationship(
-    "TicketMessage",
-    back_populates="sender",
+        "TicketMessage",
+        back_populates="sender",
 )
 
     def __repr__(self) -> str:
