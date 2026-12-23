@@ -62,3 +62,10 @@ class TicketResponse(BaseModel):
 
 class TicketAssign(BaseModel):
     agent_id: UUID
+
+class TicketPaginatedResponse(BaseModel):
+    items: list[TicketResponse]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
