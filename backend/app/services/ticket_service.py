@@ -7,7 +7,7 @@ from app.models.user import User, UserRole
 from app.models.ticket import TicketStatus, TicketPriority
 from app.repositories.ticket_repository import TicketRepository
 from app.repositories.user_repository import UserRepository
-
+from app.services.ai_service import AIService
 
 class TicketService:
 
@@ -20,7 +20,20 @@ class TicketService:
         if customer.role != UserRole.CUSTOMER:
             raise ValueError("Only customers can create tickets")
 
-        return TicketRepository.create(
+        # Step 1: Get AI classification
+        ai_result = None
+
+        try:
+            ai_result = AIService.classify_ticket(
+                subject=ticket_data.subject,
+                description=ticket_data.description,
+            )
+        except Exception as error:
+            # AI failure should not prevent ticket creation
+            print(f"AI classification failed: {error}")
+
+        # Step 2: Create the ticket normally
+        ticket = TicketRepository.create(
             db=db,
             subject=ticket_data.subject,
             description=ticket_data.description,
@@ -28,6 +41,17 @@ class TicketService:
             customer_id=customer.id,
         )
 
+        # Step 3: Save AI predictions separately
+        if ai_result:
+            ticket.ai_category = ai_result["category"]
+            ticket.ai_priority = ai_result["priority"]
+            ticket.ai_reason = ai_result["reason"]
+
+            db.commit()
+            db.refresh(ticket)
+
+        return ticket   
+        
     @staticmethod
     def get_customer_tickets(
         db: Session,

@@ -1,5 +1,21 @@
-from app.models.user import User, UserRole
+import pytest
 
+from app.models.user import User, UserRole
+from app.models.ticket import Ticket, TicketPriority
+
+@pytest.fixture(autouse=True)
+def mock_ai_classification(monkeypatch):
+    def mock_classify_ticket(subject, description):
+        return {
+            "category": "Technical",
+            "priority": "high",
+            "reason": "The customer is experiencing a login problem.",
+        }
+
+    monkeypatch.setattr(
+        "app.services.ticket_service.AIService.classify_ticket",
+        mock_classify_ticket,
+    )
 
 def register_user(client, email):
     response = client.post(
@@ -178,3 +194,54 @@ def test_admin_can_delete_ticket(client, db_session):
     )
 
     assert response.status_code == 204
+
+def test_ticket_creation_saves_ai_classification(client, db_session):
+    register_user(client, "ai_customer1@example.com")
+    token = login_user(client, "ai_customer1@example.com")
+
+    response = create_ticket(client, token)
+
+    assert response.status_code == 201
+
+    ticket = db_session.query(Ticket).filter(
+        Ticket.id == response.json()["id"]
+    ).first()
+
+    assert ticket is not None
+    assert ticket.ai_category == "Technical"
+    assert ticket.ai_priority == "high"
+    assert ticket.ai_reason == "The customer is experiencing a login problem."
+
+    # AI prediction must not overwrite the original ticket values.
+    assert ticket.category == "Technical"
+    assert ticket.priority == TicketPriority.MEDIUM
+
+
+def test_ticket_creation_succeeds_when_ai_fails(
+    client,
+    db_session,
+    monkeypatch,
+):
+    def fail_classification(subject, description):
+        raise RuntimeError("Gemini API unavailable")
+
+    monkeypatch.setattr(
+        "app.services.ticket_service.AIService.classify_ticket",
+        fail_classification,
+    )
+
+    register_user(client, "ai_customer2@example.com")
+    token = login_user(client, "ai_customer2@example.com")
+
+    response = create_ticket(client, token)
+
+    assert response.status_code == 201
+
+    ticket = db_session.query(Ticket).filter(
+        Ticket.id == response.json()["id"]
+    ).first()
+
+    assert ticket is not None
+    assert ticket.ai_category is None
+    assert ticket.ai_priority is None
+    assert ticket.ai_reason is None

@@ -66,6 +66,21 @@ class Ticket(Base):
         nullable=False,
     )
 
+    ai_category: Mapped[str | None] = mapped_column(
+        String(100),
+        nullable=True,
+    )
+
+    ai_priority: Mapped[str | None] = mapped_column(
+        String(20),
+        nullable=True,
+    )
+
+    ai_reason: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
     customer_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("users.id", ondelete="CASCADE"),
@@ -103,11 +118,12 @@ class Ticket(Base):
     )
 
     messages = relationship(
-    "TicketMessage",
-    back_populates="ticket",
-    cascade="all, delete-orphan",
-    order_by="TicketMessage.created_at",
-)
+        "TicketMessage",
+        back_populates="ticket",
+        cascade="all, delete-orphan",
+        order_by="TicketMessage.created_at",
+    )
 
     def __repr__(self) -> str:
         return f"<Ticket(id={self.id}, subject={self.subject})>"
+
