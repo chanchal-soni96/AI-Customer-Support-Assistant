@@ -3,7 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.ticket_message import TicketMessage
-
+from app.services.ai_service import AIService
 
 class TicketMessageRepository:
 

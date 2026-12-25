@@ -1,5 +1,21 @@
 
+import pytest
+
 from app.models.user import User, UserRole
+from app.models.ticket import Ticket, TicketStatus
+from app.services.ai_service import AIService
+
+
+@pytest.fixture(autouse=True)
+def mock_ticket_classification(monkeypatch):
+    monkeypatch.setattr(
+        "app.services.ticket_service.AIService.classify_ticket",
+        lambda subject, description: {
+            "category": "Technical",
+            "priority": "high",
+            "reason": "Technical issue.",
+        },
+    )
 
 
 def register_user(client, email):
@@ -51,6 +67,33 @@ def promote_to_admin(db_session, email):
 
     admin.role = UserRole.ADMIN
     db_session.commit()
+
+
+def create_assigned_agent(
+    client,
+    db_session,
+    ticket_id,
+    email,
+):
+    register_user(client, email)
+
+    agent = db_session.query(User).filter(
+        User.email == email
+    ).first()
+
+    agent.role = UserRole.AGENT
+
+    ticket = db_session.query(Ticket).filter(
+        Ticket.id == ticket_id
+    ).first()
+
+    ticket.assigned_to = agent.id
+    db_session.commit()
+
+    return login_user(client, email)
+
+
+# Feature 3: Ticket Conversations
 
 
 def test_customer_can_send_message(client):
@@ -221,3 +264,219 @@ def test_unauthenticated_user_cannot_access_messages(client):
     )
 
     assert response.status_code == 401
+
+
+# Feature 8: AI-generated ticket responses
+
+
+def test_assigned_agent_can_generate_ai_response(
+    client,
+    db_session,
+    monkeypatch,
+):
+    register_user(client, "ai_message_customer1@example.com")
+    customer_token = login_user(
+        client,
+        "ai_message_customer1@example.com",
+    )
+
+    ticket_id = create_ticket(client, customer_token)
+
+    agent_token = create_assigned_agent(
+        client,
+        db_session,
+        ticket_id,
+        "ai_message_agent1@example.com",
+    )
+
+    monkeypatch.setattr(
+        AIService,
+        "generate_ticket_response",
+        staticmethod(
+            lambda subject, description, conversation_history: (
+                "Hello! We are happy to help you resolve your login issue."
+            )
+        ),
+    )
+
+    response = client.post(
+        f"/api/v1/tickets/{ticket_id}/generate-ai-response",
+        headers={"Authorization": f"Bearer {agent_token}"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["ticket_id"] == ticket_id
+    assert "login issue" in response.json()["draft"]
+
+
+def test_customer_cannot_generate_ai_response(client, db_session):
+    register_user(client, "ai_message_customer2@example.com")
+    customer_token = login_user(
+        client,
+        "ai_message_customer2@example.com",
+    )
+
+    ticket_id = create_ticket(client, customer_token)
+
+    response = client.post(
+        f"/api/v1/tickets/{ticket_id}/generate-ai-response",
+        headers={"Authorization": f"Bearer {customer_token}"},
+    )
+
+    assert response.status_code == 403
+
+
+def test_agent_cannot_generate_response_for_unassigned_ticket(
+    client,
+    db_session,
+):
+    register_user(client, "ai_message_customer3@example.com")
+    customer_token = login_user(
+        client,
+        "ai_message_customer3@example.com",
+    )
+
+    ticket_id = create_ticket(client, customer_token)
+
+    register_user(client, "ai_message_agent2@example.com")
+
+    agent = db_session.query(User).filter(
+        User.email == "ai_message_agent2@example.com"
+    ).first()
+
+    agent.role = UserRole.AGENT
+    db_session.commit()
+
+    agent_token = login_user(
+        client,
+        "ai_message_agent2@example.com",
+    )
+
+    response = client.post(
+        f"/api/v1/tickets/{ticket_id}/generate-ai-response",
+        headers={"Authorization": f"Bearer {agent_token}"},
+    )
+
+    assert response.status_code == 403
+
+
+def test_closed_ticket_cannot_generate_ai_response(
+    client,
+    db_session,
+):
+    register_user(client, "ai_message_customer4@example.com")
+    customer_token = login_user(
+        client,
+        "ai_message_customer4@example.com",
+    )
+
+    ticket_id = create_ticket(client, customer_token)
+
+    agent_token = create_assigned_agent(
+        client,
+        db_session,
+        ticket_id,
+        "ai_message_agent3@example.com",
+    )
+
+    ticket = db_session.query(Ticket).filter(
+        Ticket.id == ticket_id
+    ).first()
+
+    ticket.status = TicketStatus.CLOSED
+    db_session.commit()
+
+    response = client.post(
+        f"/api/v1/tickets/{ticket_id}/generate-ai-response",
+        headers={"Authorization": f"Bearer {agent_token}"},
+    )
+
+    assert response.status_code == 400
+
+
+def test_ai_failure_returns_service_unavailable(
+    client,
+    db_session,
+    monkeypatch,
+):
+    register_user(client, "ai_message_customer5@example.com")
+    customer_token = login_user(
+        client,
+        "ai_message_customer5@example.com",
+    )
+
+    ticket_id = create_ticket(client, customer_token)
+
+    agent_token = create_assigned_agent(
+        client,
+        db_session,
+        ticket_id,
+        "ai_message_agent4@example.com",
+    )
+
+    def fail_generation(subject, description, conversation_history):
+        raise RuntimeError("Gemini API unavailable")
+
+    monkeypatch.setattr(
+        AIService,
+        "generate_ticket_response",
+        staticmethod(fail_generation),
+    )
+
+    response = client.post(
+        f"/api/v1/tickets/{ticket_id}/generate-ai-response",
+        headers={"Authorization": f"Bearer {agent_token}"},
+    )
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == (
+        "AI response generation is temporarily unavailable."
+    )
+
+
+def test_ai_draft_does_not_save_a_message(
+    client,
+    db_session,
+    monkeypatch,
+):
+    register_user(client, "ai_message_customer6@example.com")
+    customer_token = login_user(
+        client,
+        "ai_message_customer6@example.com",
+    )
+
+    ticket_id = create_ticket(client, customer_token)
+
+    agent_token = create_assigned_agent(
+        client,
+        db_session,
+        ticket_id,
+        "ai_message_agent5@example.com",
+    )
+
+    monkeypatch.setattr(
+        AIService,
+        "generate_ticket_response",
+        staticmethod(
+            lambda subject, description, conversation_history: (
+                "This is an AI-generated draft."
+            )
+        ),
+    )
+
+    headers = {"Authorization": f"Bearer {agent_token}"}
+
+    response = client.post(
+        f"/api/v1/tickets/{ticket_id}/generate-ai-response",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+
+    conversation_response = client.get(
+        f"/api/v1/tickets/{ticket_id}/messages",
+        headers=headers,
+    )
+
+    assert conversation_response.status_code == 200
+    assert conversation_response.json() == []
