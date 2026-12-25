@@ -87,3 +87,52 @@ def get_conversation(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=str(error),
         )
+    
+# Generate an AI response draft
+@router.post(
+    "/{ticket_id}/generate-ai-response",
+)
+def generate_ai_response(
+    ticket_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    try:
+        draft = TicketMessageService.generate_ai_response(
+            db=db,
+            ticket_id=ticket_id,
+            current_user=current_user,
+        )
+
+        return {
+            "ticket_id": str(ticket_id),
+            "draft": draft,
+            "message": "AI response draft generated successfully.",
+        }
+
+    except LookupError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        )
+
+    except PermissionError as error:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(error),
+        )
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(error),
+        )
+
+    
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="AI response generation is temporarily unavailable.",
+        )
+
+    

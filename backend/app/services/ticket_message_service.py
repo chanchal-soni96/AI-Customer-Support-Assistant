@@ -7,6 +7,7 @@ from app.models.user import User, UserRole
 from app.repositories.ticket_repository import TicketRepository
 from app.repositories.ticket_message_repository import TicketMessageRepository
 from app.models.ticket import TicketStatus
+from app.services.ai_service import AIService
 
 class TicketMessageService:
 
@@ -76,4 +77,54 @@ class TicketMessageService:
         return TicketMessageRepository.get_by_ticket(
             db=db,
             ticket_id=ticket_id,
+        )
+
+    @staticmethod
+    def generate_ai_response(
+        db: Session,
+        ticket_id: UUID,
+        current_user: User,
+    ) -> str:
+        # Only agents can generate AI response drafts
+        if current_user.role != UserRole.AGENT:
+            raise PermissionError(
+                "Only agents can generate AI responses."
+            )
+
+        ticket = TicketRepository.get_by_id(db, ticket_id)
+
+        if not ticket:
+            raise LookupError("Ticket not found.")
+
+        TicketMessageService._check_ticket_access(
+            ticket=ticket,
+            current_user=current_user,
+        )
+
+        if ticket.status == TicketStatus.CLOSED:
+            raise ValueError(
+                "Cannot generate responses for a closed ticket."
+            )
+
+        messages = TicketMessageRepository.get_by_ticket(
+            db=db,
+            ticket_id=ticket_id,
+        )
+
+        conversation_history = [
+            {
+                "sender": (
+                    "Agent"
+                    if message.sender_id == current_user.id
+                    else "Customer"
+                ),
+                "body": message.body,
+            }
+            for message in messages
+        ]
+
+        return AIService.generate_ticket_response(
+            subject=ticket.subject,
+            description=ticket.description,
+            conversation_history=conversation_history,
         )
