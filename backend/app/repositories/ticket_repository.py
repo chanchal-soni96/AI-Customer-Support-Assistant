@@ -179,3 +179,50 @@ class TicketRepository:
     ) -> None:
         db.delete(ticket)
         db.commit()
+        
+
+    @staticmethod
+    def get_dashboard_stats(
+        db: Session,
+        customer_id: UUID | None = None,
+        agent_id: UUID | None = None,
+    ):
+        query = db.query(
+            func.count(Ticket.id).label("total_tickets"),
+            func.count(Ticket.id).filter(
+                Ticket.status == TicketStatus.OPEN
+            ).label("open_tickets"),
+            func.count(Ticket.id).filter(
+                Ticket.status == TicketStatus.IN_PROGRESS
+            ).label("in_progress_tickets"),
+            func.count(Ticket.id).filter(
+                Ticket.status == TicketStatus.RESOLVED
+            ).label("resolved_tickets"),
+            func.count(Ticket.id).filter(
+                Ticket.status == TicketStatus.CLOSED
+            ).label("closed_tickets"),
+        )
+
+        if customer_id is not None:
+            query = query.filter(
+                Ticket.customer_id == customer_id
+            )
+
+        if agent_id is not None:
+            query = query.filter(
+                Ticket.assigned_to == agent_id
+            )
+
+        result = query.one()
+
+        return {
+            "total_tickets": result.total_tickets,
+            "open_tickets": result.open_tickets,
+            "in_progress_tickets": result.in_progress_tickets,
+            "resolved_tickets": result.resolved_tickets,
+            "closed_tickets": result.closed_tickets,
+        }
+
+    
+
+    
