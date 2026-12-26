@@ -5,6 +5,7 @@ from app.models.ticket import (
     TicketStatus,
     TicketPriority,
 )
+from app.models.knowledge_document import KnowledgeDocument
 
 __all__ = [
     "User",
@@ -13,4 +14,5 @@ __all__ = [
     "TicketStatus",
     "TicketPriority",
     "TicketMessage",
+    "KnowledgeDocument",
 ]
