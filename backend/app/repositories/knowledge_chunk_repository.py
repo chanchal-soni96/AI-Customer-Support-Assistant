@@ -14,21 +14,26 @@ class KnowledgeChunkRepository:
         db: Session,
         document_id: UUID,
         chunks: list[str],
+        embeddings: list[list[float]] | None = None,
     ) -> list[KnowledgeChunk]:
+
+        if embeddings is not None and len(chunks) != len(embeddings):
+            raise ValueError(
+                "The number of chunks must match the number of embeddings"
+            )
+
         chunk_records = [
             KnowledgeChunk(
                 document_id=document_id,
                 chunk_index=index,
                 chunk_text=chunk_text,
+                embedding=embeddings[index] if embeddings is not None else None,
             )
             for index, chunk_text in enumerate(chunks)
         ]
 
         db.add_all(chunk_records)
-        db.commit()
-
-        for chunk in chunk_records:
-            db.refresh(chunk)
+        db.flush()
 
         return chunk_records
 

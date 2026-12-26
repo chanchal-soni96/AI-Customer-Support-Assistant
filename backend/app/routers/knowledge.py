@@ -56,6 +56,12 @@ async def upload_knowledge_document(
             detail=str(error),
         )
 
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Knowledge document processing failed. Please try again.",
+        )
+
 
 # Get all knowledge base documents (admin only)
 @router.get(

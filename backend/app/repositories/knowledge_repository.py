@@ -27,8 +27,7 @@ class KnowledgeRepository:
         )
 
         db.add(document)
-        db.commit()
-        db.refresh(document)
+        db.flush()
 
         return document
 

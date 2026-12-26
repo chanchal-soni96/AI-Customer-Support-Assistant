@@ -12,6 +12,8 @@ from app.services.chunking_service import ChunkingService
 from app.repositories.knowledge_chunk_repository import (
     KnowledgeChunkRepository,
 )
+from app.services.embedding_service import EmbeddingService
+
 
 # Maximum upload size: 5 MB
 MAX_FILE_SIZE = 5 * 1024 * 1024
@@ -111,12 +113,20 @@ class DocumentService:
             # Split extracted text into overlapping chunks
             chunks = ChunkingService.split_text(extracted_text)
 
-            # Store chunks linked to the uploaded document
+            # Generate embeddings for all chunks
+            embeddings = EmbeddingService.generate_embeddings(chunks)
+
+            # Store chunks and their embeddings
             KnowledgeChunkRepository.create_many(
-                 db=db,
-                 document_id=document.id,
-                 chunks=chunks,
+                db=db,
+                document_id=document.id,
+                chunks=chunks,
+                embeddings=embeddings,
             )
+
+            # Commit document, chunks, and embeddings together
+            db.commit()
+            db.refresh(document)
 
             return document
 
