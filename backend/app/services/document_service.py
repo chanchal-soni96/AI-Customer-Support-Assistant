@@ -8,7 +8,10 @@ from pypdf import PdfReader
 from sqlalchemy.orm import Session
 
 from app.repositories.knowledge_repository import KnowledgeRepository
-
+from app.services.chunking_service import ChunkingService
+from app.repositories.knowledge_chunk_repository import (
+    KnowledgeChunkRepository,
+)
 
 # Maximum upload size: 5 MB
 MAX_FILE_SIZE = 5 * 1024 * 1024
@@ -103,6 +106,16 @@ class DocumentService:
                 file_path=str(file_path),
                 extracted_text=extracted_text,
                 uploaded_by=uploaded_by,
+            )
+
+            # Split extracted text into overlapping chunks
+            chunks = ChunkingService.split_text(extracted_text)
+
+            # Store chunks linked to the uploaded document
+            KnowledgeChunkRepository.create_many(
+                 db=db,
+                 document_id=document.id,
+                 chunks=chunks,
             )
 
             return document

@@ -4,6 +4,7 @@ from app.repositories.ticket_repository import TicketRepository
 from app.models.ticket import Ticket
 from sqlalchemy import func
 
+
 class DashboardService:
 
     @staticmethod
