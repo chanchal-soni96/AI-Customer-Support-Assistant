@@ -4,7 +4,8 @@ from pathlib import Path
 import pytest
 
 from app.models.user import User, UserRole
-
+from app.models.knowledge_chunk import KnowledgeChunk
+from app.models.knowledge_document import KnowledgeDocument
 
 def register_user(client, email):
     response = client.post(
@@ -245,3 +246,98 @@ def test_delete_nonexistent_document_returns_404(
     )
 
     assert response.status_code == 404
+
+def test_upload_document_creates_chunks(
+    client,
+    db_session,
+    monkeypatch,
+    tmp_path,
+):
+    monkeypatch.setattr(
+        "app.services.document_service.UPLOAD_DIR",
+        tmp_path,
+    )
+
+    token = create_admin(
+        client,
+        db_session,
+        "knowledge_chunk_admin@example.com",
+    )
+
+    content = ("This is a support knowledge article. " * 100).encode()
+
+    response = client.post(
+        "/api/v1/knowledge/upload",
+        headers={"Authorization": f"Bearer {token}"},
+        files={
+            "file": ("support.txt", content, "text/plain")
+        },
+    )
+
+    assert response.status_code == 201
+
+    document_id = response.json()["id"]
+
+    chunks = (
+        db_session.query(KnowledgeChunk)
+        .filter(KnowledgeChunk.document_id == document_id)
+        .order_by(KnowledgeChunk.chunk_index)
+        .all()
+    )
+
+    assert len(chunks) > 1
+    assert chunks[0].chunk_index == 0
+    assert all(chunk.chunk_text.strip() for chunk in chunks)
+
+
+def test_deleting_document_also_deletes_chunks(
+    client,
+    db_session,
+    monkeypatch,
+    tmp_path,
+):
+    monkeypatch.setattr(
+        "app.services.document_service.UPLOAD_DIR",
+        tmp_path,
+    )
+
+    token = create_admin(
+        client,
+        db_session,
+        "knowledge_chunk_delete@example.com",
+    )
+
+    content = ("This is a support knowledge article. " * 100).encode()
+
+    upload_response = client.post(
+        "/api/v1/knowledge/upload",
+        headers={"Authorization": f"Bearer {token}"},
+        files={
+            "file": ("support.txt", content, "text/plain")
+        },
+    )
+
+    assert upload_response.status_code == 201
+
+    document_id = upload_response.json()["id"]
+
+    chunks_before = db_session.query(KnowledgeChunk).filter(
+        KnowledgeChunk.document_id == document_id
+    ).count()
+
+    assert chunks_before > 0
+
+    delete_response = client.delete(
+        f"/api/v1/knowledge/{document_id}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert delete_response.status_code == 204
+
+    db_session.expire_all()
+
+    remaining_chunks = db_session.query(KnowledgeChunk).filter(
+        KnowledgeChunk.document_id == document_id
+    ).count()
+
+    assert remaining_chunks == 0
