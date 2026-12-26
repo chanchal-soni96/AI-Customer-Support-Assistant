@@ -7,6 +7,20 @@ from app.models.user import User, UserRole
 from app.models.knowledge_chunk import KnowledgeChunk
 from app.models.knowledge_document import KnowledgeDocument
 
+@pytest.fixture(autouse=True)
+def mock_embedding_generation(monkeypatch):
+    def fake_generate_embeddings(texts):
+        return [
+            [0.01 * (index + 1)] * 768
+            for index, _ in enumerate(texts)
+        ]
+
+    monkeypatch.setattr(
+        "app.services.document_service.EmbeddingService.generate_embeddings",
+        fake_generate_embeddings,
+    )
+
+
 def register_user(client, email):
     response = client.post(
         "/api/v1/auth/register",
@@ -287,7 +301,20 @@ def test_upload_document_creates_chunks(
 
     assert len(chunks) > 1
     assert chunks[0].chunk_index == 0
+
+    # Verify chunk text
     assert all(chunk.chunk_text.strip() for chunk in chunks)
+
+    # Verify embeddings were persisted
+    assert all(chunk.embedding is not None for chunk in chunks)
+
+    # Verify every embedding has 768 dimensions
+    assert all(len(chunk.embedding) == 768 for chunk in chunks)
+
+    # Verify chunk and embedding counts match
+    assert len(chunks) == sum(
+        1 for chunk in chunks if chunk.embedding is not None
+    )
 
 
 def test_deleting_document_also_deletes_chunks(
@@ -341,3 +368,55 @@ def test_deleting_document_also_deletes_chunks(
     ).count()
 
     assert remaining_chunks == 0
+
+def test_upload_document_rolls_back_when_embedding_fails(
+    client,
+    db_session,
+    monkeypatch,
+    tmp_path,
+):
+    admin_token = create_admin(
+        client,
+        db_session,
+        "embedding_failure_admin@example.com",
+    )
+
+    upload_dir = tmp_path / "knowledge_base"
+    upload_dir.mkdir()
+
+    monkeypatch.setattr(
+        "app.services.document_service.UPLOAD_DIR",
+        upload_dir,
+    )
+
+    def fail_embedding_generation(texts):
+        raise RuntimeError("Gemini embedding service unavailable")
+
+    monkeypatch.setattr(
+        "app.services.document_service.EmbeddingService.generate_embeddings",
+        fail_embedding_generation,
+    )
+
+    response = client.post(
+        "/api/v1/knowledge/upload",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        files={
+            "file": (
+                "failure_test.txt",
+                b"This is a test document for embedding failure handling.",
+                "text/plain",
+            )
+        },
+    )
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == (
+        "Knowledge document processing failed. Please try again."
+    )
+
+    from app.repositories.knowledge_repository import KnowledgeRepository
+    from app.models.knowledge_chunk import KnowledgeChunk
+
+    assert KnowledgeRepository.get_all(db_session) == []
+    assert db_session.query(KnowledgeChunk).count() == 0
+    assert list(upload_dir.iterdir()) == []
