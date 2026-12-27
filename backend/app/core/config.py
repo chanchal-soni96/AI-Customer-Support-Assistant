@@ -6,7 +6,7 @@ class Settings(BaseSettings):
     APP_NAME: str = "AI Customer Support Assistant"
     APP_VERSION: str = "1.0.0"
     DEBUG: bool = True
-
+    CORS_ORIGINS: str = "http://localhost:5173"
     DATABASE_URL: str
     TEST_DATABASE_URL: str
 
