@@ -1,11 +1,11 @@
 
-from pathlib import Path
-
 import pytest
+from uuid import uuid4
 
 from app.models.user import User, UserRole
 from app.models.knowledge_chunk import KnowledgeChunk
 from app.models.knowledge_document import KnowledgeDocument
+
 
 @pytest.fixture(autouse=True)
 def mock_embedding_generation(monkeypatch):
@@ -59,6 +59,27 @@ def create_admin(client, db_session, email):
     db_session.commit()
 
     return login_user(client, email)
+
+
+def create_test_knowledge_document(client, db_session, email):
+    create_admin(client, db_session, email)
+
+    user = db_session.query(User).filter(
+        User.email == email
+    ).first()
+
+    document = KnowledgeDocument(
+        file_name="semantic_test.txt",
+        file_type="txt",
+        file_path="uploads/semantic_test.txt",
+        extracted_text="Test knowledge document",
+        uploaded_by=user.id,
+    )
+
+    db_session.add(document)
+    db_session.flush()
+
+    return document.id
 
 
 def test_admin_can_upload_txt_document(
@@ -246,8 +267,6 @@ def test_delete_nonexistent_document_returns_404(
     client,
     db_session,
 ):
-    from uuid import uuid4
-
     token = create_admin(
         client,
         db_session,
@@ -260,6 +279,7 @@ def test_delete_nonexistent_document_returns_404(
     )
 
     assert response.status_code == 404
+
 
 def test_upload_document_creates_chunks(
     client,
@@ -301,17 +321,10 @@ def test_upload_document_creates_chunks(
 
     assert len(chunks) > 1
     assert chunks[0].chunk_index == 0
-
-    # Verify chunk text
     assert all(chunk.chunk_text.strip() for chunk in chunks)
-
-    # Verify embeddings were persisted
     assert all(chunk.embedding is not None for chunk in chunks)
-
-    # Verify every embedding has 768 dimensions
     assert all(len(chunk.embedding) == 768 for chunk in chunks)
 
-    # Verify chunk and embedding counts match
     assert len(chunks) == sum(
         1 for chunk in chunks if chunk.embedding is not None
     )
@@ -369,6 +382,7 @@ def test_deleting_document_also_deletes_chunks(
 
     assert remaining_chunks == 0
 
+
 def test_upload_document_rolls_back_when_embedding_fails(
     client,
     db_session,
@@ -415,8 +429,160 @@ def test_upload_document_rolls_back_when_embedding_fails(
     )
 
     from app.repositories.knowledge_repository import KnowledgeRepository
-    from app.models.knowledge_chunk import KnowledgeChunk
 
     assert KnowledgeRepository.get_all(db_session) == []
     assert db_session.query(KnowledgeChunk).count() == 0
     assert list(upload_dir.iterdir()) == []
+
+
+def test_search_similar_chunks_returns_most_relevant_first(
+    client,
+    db_session,
+):
+    from app.repositories.knowledge_chunk_repository import (
+        KnowledgeChunkRepository,
+    )
+
+    document_id = create_test_knowledge_document(
+        client,
+        db_session,
+        "semantic_search_admin@example.com",
+    )
+
+    chunks = [
+        KnowledgeChunk(
+            document_id=document_id,
+            chunk_index=0,
+            chunk_text="Password reset instructions",
+            embedding=[1.0] + [0.0] * 767,
+        ),
+        KnowledgeChunk(
+            document_id=document_id,
+            chunk_index=1,
+            chunk_text="Billing payment instructions",
+            embedding=[0.0, 1.0] + [0.0] * 766,
+        ),
+        KnowledgeChunk(
+            document_id=document_id,
+            chunk_index=2,
+            chunk_text="Account recovery instructions",
+            embedding=[0.9, 0.1] + [0.0] * 766,
+        ),
+    ]
+
+    db_session.add_all(chunks)
+    db_session.commit()
+
+    results = KnowledgeChunkRepository.search_similar_chunks(
+        db=db_session,
+        query_embedding=[1.0] + [0.0] * 767,
+        limit=3,
+    )
+
+    assert len(results) == 3
+    assert results[0][0].chunk_text == "Password reset instructions"
+    assert results[1][0].chunk_text == "Account recovery instructions"
+    assert results[0][1] > results[1][1] > results[2][1]
+
+
+def test_search_similar_chunks_respects_limit(
+    client,
+    db_session,
+):
+    from app.repositories.knowledge_chunk_repository import (
+        KnowledgeChunkRepository,
+    )
+
+    document_id = create_test_knowledge_document(
+        client,
+        db_session,
+        "semantic_limit_admin@example.com",
+    )
+
+    chunks = [
+        KnowledgeChunk(
+            document_id=document_id,
+            chunk_index=index,
+            chunk_text=f"Support information {index}",
+            embedding=[1.0] + [0.0] * 767,
+        )
+        for index in range(3)
+    ]
+
+    db_session.add_all(chunks)
+    db_session.commit()
+
+    results = KnowledgeChunkRepository.search_similar_chunks(
+        db=db_session,
+        query_embedding=[1.0] + [0.0] * 767,
+        limit=2,
+    )
+
+    assert len(results) == 2
+
+
+def test_search_similar_chunks_ignores_missing_embeddings(
+    client,
+    db_session,
+):
+    from app.repositories.knowledge_chunk_repository import (
+        KnowledgeChunkRepository,
+    )
+
+    document_id = create_test_knowledge_document(
+        client,
+        db_session,
+        "semantic_embedding_admin@example.com",
+    )
+
+    chunks = [
+        KnowledgeChunk(
+            document_id=document_id,
+            chunk_index=0,
+            chunk_text="Embedded support content",
+            embedding=[1.0] + [0.0] * 767,
+        ),
+        KnowledgeChunk(
+            document_id=document_id,
+            chunk_index=1,
+            chunk_text="Content without embedding",
+            embedding=None,
+        ),
+    ]
+
+    db_session.add_all(chunks)
+    db_session.commit()
+
+    results = KnowledgeChunkRepository.search_similar_chunks(
+        db=db_session,
+        query_embedding=[1.0] + [0.0] * 767,
+        limit=5,
+    )
+
+    assert len(results) == 1
+    assert results[0][0].chunk_text == "Embedded support content"
+
+
+def test_search_similar_chunks_rejects_empty_embedding(db_session):
+    from app.repositories.knowledge_chunk_repository import (
+        KnowledgeChunkRepository,
+    )
+
+    with pytest.raises(ValueError, match="Query embedding cannot be empty"):
+        KnowledgeChunkRepository.search_similar_chunks(
+            db=db_session,
+            query_embedding=[],
+        )
+
+
+def test_search_similar_chunks_rejects_invalid_limit(db_session):
+    from app.repositories.knowledge_chunk_repository import (
+        KnowledgeChunkRepository,
+    )
+
+    with pytest.raises(ValueError, match="Limit must be greater than zero"):
+        KnowledgeChunkRepository.search_similar_chunks(
+            db=db_session,
+            query_embedding=[1.0] + [0.0] * 767,
+            limit=0,
+        )

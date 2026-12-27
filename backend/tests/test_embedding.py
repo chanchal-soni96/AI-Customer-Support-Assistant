@@ -281,3 +281,75 @@ def test_generate_embeddings_processes_multiple_batches(monkeypatch):
 
     assert len(result) == 205
     assert batch_sizes == [100, 100, 5]
+
+
+
+def test_generate_query_embedding_success(monkeypatch):
+    expected_embedding = [0.1, 0.2, 0.3]
+
+    monkeypatch.setattr(
+        "app.services.embedding_service.settings.GEMINI_EMBEDDING_DIMENSIONS",
+        3,
+    )
+
+    class MockModels:
+        def embed_content(self, **kwargs):
+            assert kwargs["contents"] == "How do I reset my password?"
+            assert kwargs["config"].task_type == "RETRIEVAL_QUERY"
+
+            return type("MockResponse", (), {
+                "embeddings": [
+                    type("Embedding", (), {
+                        "values": expected_embedding
+                    })()
+                ]
+            })()
+
+    class MockClient:
+        def __init__(self, api_key):
+            self.models = MockModels()
+
+    monkeypatch.setattr(
+        "app.services.embedding_service.genai.Client",
+        MockClient,
+    )
+
+    result = EmbeddingService.generate_query_embedding(
+        "How do I reset my password?"
+    )
+
+    assert result == expected_embedding
+
+
+def test_generate_query_embedding_rejects_empty_text():
+    with pytest.raises(ValueError, match="Query cannot be empty"):
+        EmbeddingService.generate_query_embedding("")
+
+
+def test_generate_query_embedding_rejects_invalid_dimensions(monkeypatch):
+    monkeypatch.setattr(
+        "app.services.embedding_service.settings.GEMINI_EMBEDDING_DIMENSIONS",
+        3,
+    )
+
+    class MockModels:
+        def embed_content(self, **kwargs):
+            return type("MockResponse", (), {
+                "embeddings": [
+                    type("Embedding", (), {
+                        "values": [0.1, 0.2]
+                    })()
+                ]
+            })()
+
+    class MockClient:
+        def __init__(self, api_key):
+            self.models = MockModels()
+
+    monkeypatch.setattr(
+        "app.services.embedding_service.genai.Client",
+        MockClient,
+    )
+
+    with pytest.raises(ValueError, match="Invalid query embedding dimensions"):
+        EmbeddingService.generate_query_embedding("Password reset")

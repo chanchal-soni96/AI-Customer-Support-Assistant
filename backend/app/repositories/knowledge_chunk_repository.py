@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.knowledge_chunk import KnowledgeChunk
-
+from sqlalchemy import select
 
 class KnowledgeChunkRepository:
 
@@ -49,6 +49,39 @@ class KnowledgeChunkRepository:
         )
 
         return list(db.scalars(statement).all())
+
+    
+    @staticmethod
+    def search_similar_chunks(
+        db: Session,
+        query_embedding: list[float],
+        limit: int = 5,
+    ) -> list[tuple[KnowledgeChunk, float]]:
+
+        if not query_embedding:
+            raise ValueError("Query embedding cannot be empty")
+
+        if limit < 1:
+            raise ValueError("Limit must be greater than zero")
+
+        distance = KnowledgeChunk.embedding.cosine_distance(
+            query_embedding
+        ).label("distance")
+
+        statement = (
+            select(KnowledgeChunk, distance)
+            .where(KnowledgeChunk.embedding.is_not(None))
+            .order_by(distance.asc())
+            .limit(limit)
+        )
+
+        results = db.execute(statement).all()
+
+        return [
+            (chunk, max(0.0, min(1.0, 1.0 - float(distance_value))))
+            for chunk, distance_value in results
+        ]
+
 
     @staticmethod
     def delete_by_document(
