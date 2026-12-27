@@ -4,7 +4,11 @@ import pytest
 from app.models.user import User, UserRole
 from app.models.ticket import Ticket, TicketStatus
 from app.services.ai_service import AIService
+from types import SimpleNamespace
 
+from app.services.knowledge_retrieval_service import (
+    KnowledgeRetrievalService,
+)
 
 @pytest.fixture(autouse=True)
 def mock_ticket_classification(monkeypatch):
@@ -293,8 +297,7 @@ def test_assigned_agent_can_generate_ai_response(
         AIService,
         "generate_ticket_response",
         staticmethod(
-            lambda subject, description, conversation_history: (
-                "Hello! We are happy to help you resolve your login issue."
+lambda subject, description, conversation_history, knowledge_context=None: (                "Hello! We are happy to help you resolve your login issue."
             )
         ),
     )
@@ -414,7 +417,7 @@ def test_ai_failure_returns_service_unavailable(
         "ai_message_agent4@example.com",
     )
 
-    def fail_generation(subject, description, conversation_history):
+    def fail_generation(subject, description, conversation_history, knowledge_context=None,):
         raise RuntimeError("Gemini API unavailable")
 
     monkeypatch.setattr(
@@ -458,8 +461,7 @@ def test_ai_draft_does_not_save_a_message(
         AIService,
         "generate_ticket_response",
         staticmethod(
-            lambda subject, description, conversation_history: (
-                "This is an AI-generated draft."
+lambda subject, description, conversation_history, knowledge_context=None: (                "This is an AI-generated draft."
             )
         ),
     )
@@ -480,3 +482,126 @@ def test_ai_draft_does_not_save_a_message(
 
     assert conversation_response.status_code == 200
     assert conversation_response.json() == []
+
+
+
+def test_ai_response_receives_retrieved_knowledge(
+    client,
+    db_session,
+    monkeypatch,
+):
+    register_user(client, "rag_customer1@example.com")
+    customer_token = login_user(
+        client,
+        "rag_customer1@example.com",
+    )
+
+    ticket_id = create_ticket(client, customer_token)
+
+    agent_token = create_assigned_agent(
+        client,
+        db_session,
+        ticket_id,
+        "rag_agent1@example.com",
+    )
+
+    retrieved_chunk = SimpleNamespace(
+        chunk_text="Password resets are completed through the Forgot Password page."
+    )
+
+    retrieval_calls = []
+    ai_calls = []
+
+    def mock_retrieval(db, query, limit=None):
+        retrieval_calls.append(query)
+        return [(retrieved_chunk, 0.85)]
+
+    def mock_ai_response(
+        subject,
+        description,
+        conversation_history,
+        knowledge_context=None,
+    ):
+        ai_calls.append(knowledge_context)
+        return "Please use the Forgot Password page to reset your password."
+
+    monkeypatch.setattr(
+        KnowledgeRetrievalService,
+        "retrieve_relevant_chunks",
+        staticmethod(mock_retrieval),
+    )
+
+    monkeypatch.setattr(
+        AIService,
+        "generate_ticket_response",
+        staticmethod(mock_ai_response),
+    )
+
+    response = client.post(
+        f"/api/v1/tickets/{ticket_id}/generate-ai-response",
+        headers={"Authorization": f"Bearer {agent_token}"},
+    )
+
+    assert response.status_code == 200
+    assert len(retrieval_calls) == 1
+    assert "Login problem" in retrieval_calls[0]
+    assert "Unable to log into my account." in retrieval_calls[0]
+
+    assert ai_calls == [[
+        "Password resets are completed through the Forgot Password page."
+    ]]
+
+    assert "Forgot Password" in response.json()["draft"]
+
+
+def test_ai_response_works_without_relevant_knowledge(
+    client,
+    db_session,
+    monkeypatch,
+):
+    register_user(client, "rag_customer2@example.com")
+    customer_token = login_user(
+        client,
+        "rag_customer2@example.com",
+    )
+
+    ticket_id = create_ticket(client, customer_token)
+
+    agent_token = create_assigned_agent(
+        client,
+        db_session,
+        ticket_id,
+        "rag_agent2@example.com",
+    )
+
+    ai_calls = []
+
+    monkeypatch.setattr(
+        KnowledgeRetrievalService,
+        "retrieve_relevant_chunks",
+        staticmethod(lambda db, query, limit=None: []),
+    )
+
+    def mock_ai_response(
+        subject,
+        description,
+        conversation_history,
+        knowledge_context=None,
+    ):
+        ai_calls.append(knowledge_context)
+        return "Could you provide more information about your login issue?"
+
+    monkeypatch.setattr(
+        AIService,
+        "generate_ticket_response",
+        staticmethod(mock_ai_response),
+    )
+
+    response = client.post(
+        f"/api/v1/tickets/{ticket_id}/generate-ai-response",
+        headers={"Authorization": f"Bearer {agent_token}"},
+    )
+
+    assert response.status_code == 200
+    assert ai_calls == [[]]
+    assert "more information" in response.json()["draft"]
