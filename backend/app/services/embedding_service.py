@@ -77,3 +77,37 @@ class EmbeddingService:
                 all_embeddings.append(vector)
 
         return all_embeddings
+
+
+    @staticmethod
+    def generate_query_embedding(text: str) -> list[float]:
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError("Query cannot be empty")
+
+        client = genai.Client(
+            api_key=settings.GEMINI_API_KEY
+        )
+
+        response = client.models.embed_content(
+            model=settings.GEMINI_EMBEDDING_MODEL,
+            contents=text.strip(),
+            config=types.EmbedContentConfig(
+                task_type="RETRIEVAL_QUERY",
+                output_dimensionality=settings.GEMINI_EMBEDDING_DIMENSIONS,
+            ),
+        )
+
+        if not response.embeddings:
+            raise ValueError("Gemini returned no query embedding")
+
+        embedding = response.embeddings[0].values
+
+        if not embedding:
+            raise ValueError("Gemini returned an empty query embedding")
+
+        vector = [float(value) for value in embedding]
+
+        if len(vector) != settings.GEMINI_EMBEDDING_DIMENSIONS:
+            raise ValueError("Invalid query embedding dimensions")
+
+        return vector
