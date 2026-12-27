@@ -4,10 +4,18 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.models.user import User, UserRole
-from app.repositories.ticket_repository import TicketRepository
-from app.repositories.ticket_message_repository import TicketMessageRepository
 from app.models.ticket import TicketStatus
+
+from app.repositories.ticket_repository import TicketRepository
+from app.repositories.ticket_message_repository import (
+    TicketMessageRepository,
+)
+
 from app.services.ai_service import AIService
+from app.services.knowledge_retrieval_service import (
+    KnowledgeRetrievalService,
+)
+
 
 class TicketMessageService:
 
@@ -85,6 +93,7 @@ class TicketMessageService:
         ticket_id: UUID,
         current_user: User,
     ) -> str:
+
         # Only agents can generate AI response drafts
         if current_user.role != UserRole.AGENT:
             raise PermissionError(
@@ -123,8 +132,24 @@ class TicketMessageService:
             for message in messages
         ]
 
+        # Step 1: Retrieve relevant company knowledge using RAG
+        retrieved_chunks = (
+            KnowledgeRetrievalService.retrieve_relevant_chunks(
+                db=db,
+                query=f"{ticket.subject}\n{ticket.description}",
+            )
+        )
+
+        # Step 2: Extract the retrieved knowledge text
+        knowledge_context = [
+            chunk.chunk_text
+            for chunk, score in retrieved_chunks
+        ]
+
+        # Step 3: Generate an AI response using retrieved knowledge
         return AIService.generate_ticket_response(
             subject=ticket.subject,
             description=ticket.description,
             conversation_history=conversation_history,
+            knowledge_context=knowledge_context,
         )
