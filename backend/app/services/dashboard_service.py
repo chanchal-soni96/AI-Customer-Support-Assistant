@@ -1,8 +1,10 @@
+
 from sqlalchemy.orm import Session
-from app.models.user import User, UserRole
-from app.repositories.ticket_repository import TicketRepository
-from app.models.ticket import Ticket
 from sqlalchemy import func
+
+from app.models.user import User, UserRole
+from app.models.ticket import Ticket
+from app.repositories.ticket_repository import TicketRepository
 
 
 class DashboardService:
@@ -13,14 +15,18 @@ class DashboardService:
         current_user: User,
     ):
         if current_user.role != UserRole.CUSTOMER:
-            raise PermissionError("Only customers can access this dashboard")
+            raise PermissionError(
+                "Only customers can access this dashboard"
+            )
 
         stats = TicketRepository.get_dashboard_stats(
             db=db,
             customer_id=current_user.id,
         )
 
-        return {"stats": stats}
+        return {
+            "stats": stats,
+        }
 
     @staticmethod
     def get_agent_dashboard(
@@ -28,14 +34,18 @@ class DashboardService:
         current_user: User,
     ):
         if current_user.role != UserRole.AGENT:
-            raise PermissionError("Only agents can access this dashboard")
+            raise PermissionError(
+                "Only agents can access this dashboard"
+            )
 
         stats = TicketRepository.get_dashboard_stats(
             db=db,
             agent_id=current_user.id,
         )
 
-        return {"stats": stats}
+        return {
+            "stats": stats,
+        }
 
     @staticmethod
     def get_admin_dashboard(
@@ -43,7 +53,9 @@ class DashboardService:
         current_user: User,
     ):
         if current_user.role != UserRole.ADMIN:
-            raise PermissionError("Only admins can access this dashboard")
+            raise PermissionError(
+                "Only admins can access this dashboard"
+            )
 
         stats = TicketRepository.get_dashboard_stats(db=db)
 
@@ -71,9 +83,15 @@ class DashboardService:
                 User.full_name,
                 func.count(Ticket.id).label("assigned_tickets"),
             )
-            .outerjoin(Ticket, Ticket.assigned_to == User.id)
+            .outerjoin(
+                Ticket,
+                Ticket.assigned_to == User.id,
+            )
             .filter(User.role == UserRole.AGENT)
-            .group_by(User.id, User.full_name)
+            .group_by(
+                User.id,
+                User.full_name,
+            )
             .all()
         )
 
@@ -91,4 +109,5 @@ class DashboardService:
             "total_customers": total_customers,
             "total_agents": total_agents,
             "total_admins": total_admins,
-            "agent_workload": workload_data,        }
+            "agent_workload": workload_data,
+        }

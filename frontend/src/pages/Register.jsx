@@ -9,7 +9,6 @@ import {
   Eye,
   EyeOff,
   Headset,
-  ArrowRight,
   ShieldCheck,
 } from "lucide-react";
 import notifications from "../utils/notifications";
