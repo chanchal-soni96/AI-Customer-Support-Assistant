@@ -26,6 +26,7 @@ import {
   sendTicketMessage,
   generateAIResponse,
   assignTicket,
+  updateTicket,
   clearSelectedTicket,
   clearAIDraft,
 } from "../store/slices/ticketSlice";
@@ -81,12 +82,13 @@ const TicketDetails = () => {
   const currentUser = useSelector((state) => state.auth.user);
 
   const [reply, setReply] = useState("");
+  const [ticketUpdateLoading, setTicketUpdateLoading] = useState(false);
   const [agents, setAgents] = useState([]);
-const [agentsLoading, setAgentsLoading] = useState(false);
-const [assignmentLoading, setAssignmentLoading] = useState(false);
+  const [agentsLoading, setAgentsLoading] = useState(false);
+  const [assignmentLoading, setAssignmentLoading] = useState(false);
   const userId = currentUser?.id;
   const userRole = currentUser?.role?.toLowerCase();
-const isAdmin = userRole === "admin";
+  const isAdmin = userRole === "admin";
   const isAgent = userRole === "agent";
   const isClosed = selectedTicket?.status === "closed";
 
@@ -117,8 +119,7 @@ const isAdmin = userRole === "admin";
       } catch (error) {
         if (isMounted) {
           toast.error(
-            error.response?.data?.detail ||
-              "Unable to load available agents."
+            error.response?.data?.detail || "Unable to load available agents.",
           );
         }
       } finally {
@@ -144,10 +145,39 @@ const isAdmin = userRole === "admin";
       toast.error(
         typeof error === "string"
           ? error
-          : error?.detail || "Unable to assign ticket."
+          : error?.detail || "Unable to assign ticket.",
       );
     } finally {
       setAssignmentLoading(false);
+    }
+  };
+
+  const handleUpdateTicketField = async (field, value) => {
+    if (!isAdmin || !selectedTicket || ticketUpdateLoading) return;
+
+    if (selectedTicket[field] === value) return;
+
+    try {
+      setTicketUpdateLoading(true);
+
+      await dispatch(
+        updateTicket({
+          ticketId,
+          updateData: {
+            [field]: value,
+          },
+        }),
+      ).unwrap();
+
+      toast.success(`${formatLabel(field)} updated successfully.`);
+    } catch (error) {
+      toast.error(
+        typeof error === "string"
+          ? error
+          : error?.detail || `Unable to update ${field}.`,
+      );
+    } finally {
+      setTicketUpdateLoading(false);
     }
   };
 
@@ -171,14 +201,14 @@ const isAdmin = userRole === "admin";
         sendTicketMessage({
           ticketId,
           body: messageBody,
-        })
+        }),
       ).unwrap();
 
       setReply("");
       toast.success("Message sent successfully.");
     } catch (error) {
       toast.error(
-        typeof error === "string" ? error : "Unable to send message."
+        typeof error === "string" ? error : "Unable to send message.",
       );
     }
   };
@@ -189,9 +219,7 @@ const isAdmin = userRole === "admin";
       toast.success("AI response draft generated.");
     } catch (error) {
       toast.error(
-        typeof error === "string"
-          ? error
-          : "Unable to generate AI response."
+        typeof error === "string" ? error : "Unable to generate AI response.",
       );
     }
   };
@@ -219,9 +247,7 @@ const isAdmin = userRole === "admin";
       <div className="flex min-h-[60vh] items-center justify-center">
         <div className="flex flex-col items-center gap-3">
           <Loader2 className="h-8 w-8 animate-spin text-indigo-400" />
-          <p className="text-sm text-slate-400">
-            Loading ticket details...
-          </p>
+          <p className="text-sm text-slate-400">Loading ticket details...</p>
         </div>
       </div>
     );
@@ -298,8 +324,7 @@ const isAdmin = userRole === "admin";
 
           <span
             className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
-              priorityStyles[selectedTicket.priority] ||
-              priorityStyles.medium
+              priorityStyles[selectedTicket.priority] || priorityStyles.medium
             }`}
           >
             {formatLabel(selectedTicket.priority)} Priority
@@ -318,9 +343,7 @@ const isAdmin = userRole === "admin";
               </div>
 
               <div>
-                <h2 className="font-semibold text-white">
-                  Conversation
-                </h2>
+                <h2 className="font-semibold text-white">Conversation</h2>
                 <p className="text-xs text-slate-500">
                   Ticket communication history
                 </p>
@@ -376,9 +399,7 @@ const isAdmin = userRole === "admin";
                 <p>{messagesError}</p>
                 <button
                   type="button"
-                  onClick={() =>
-                    dispatch(fetchTicketMessages(ticketId))
-                  }
+                  onClick={() => dispatch(fetchTicketMessages(ticketId))}
                   className="mt-3 font-semibold underline underline-offset-4"
                 >
                   Try again
@@ -390,9 +411,7 @@ const isAdmin = userRole === "admin";
                   <MessageCircle className="h-7 w-7 text-slate-500" />
                 </div>
 
-                <p className="font-medium text-slate-300">
-                  No messages yet
-                </p>
+                <p className="font-medium text-slate-300">No messages yet</p>
 
                 <p className="mt-1 text-sm text-slate-500">
                   Messages sent about this ticket will appear here.
@@ -415,9 +434,7 @@ const isAdmin = userRole === "admin";
                       } flex flex-col`}
                     >
                       <div className="mb-1.5 flex items-center gap-2 text-xs text-slate-500">
-                        <span>
-                          {isMine ? "You" : "Other participant"}
-                        </span>
+                        <span>{isMine ? "You" : "Other participant"}</span>
                         <span>·</span>
                         <span>{formatDate(message.created_at)}</span>
                       </div>
@@ -519,9 +536,7 @@ const isAdmin = userRole === "admin";
                       ) : (
                         <Bot size={14} />
                       )}
-                      {aiDraftLoading
-                        ? "Generating..."
-                        : "Generate AI Reply"}
+                      {aiDraftLoading ? "Generating..." : "Generate AI Reply"}
                     </button>
                   )}
                 </div>
@@ -579,17 +594,63 @@ const isAdmin = userRole === "admin";
               </div>
 
               <div>
-                <p className="mb-1 text-xs text-slate-500">Status</p>
-                <p className="text-sm font-medium text-slate-200">
-                  {formatLabel(selectedTicket.status)}
-                </p>
+                <label
+                  htmlFor="ticket-status"
+                  className="mb-2 block text-xs text-slate-500"
+                >
+                  Ticket Status
+                </label>
+
+                {isAdmin ? (
+                  <select
+                    id="ticket-status"
+                    value={selectedTicket.status}
+                    onChange={(event) =>
+                      handleUpdateTicketField("status", event.target.value)
+                    }
+                    disabled={ticketUpdateLoading}
+                    className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2.5 text-sm text-slate-200 outline-none transition focus:border-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <option value="open">Open</option>
+                    <option value="in_progress">In Progress</option>
+                    <option value="resolved">Resolved</option>
+                    <option value="closed">Closed</option>
+                  </select>
+                ) : (
+                  <p className="text-sm font-medium text-slate-200">
+                    {formatLabel(selectedTicket.status)}
+                  </p>
+                )}
               </div>
 
               <div>
-                <p className="mb-1 text-xs text-slate-500">Priority</p>
-                <p className="text-sm font-medium text-slate-200">
-                  {formatLabel(selectedTicket.priority)}
-                </p>
+                <label
+                  htmlFor="ticket-priority"
+                  className="mb-2 block text-xs text-slate-500"
+                >
+                  Ticket Priority
+                </label>
+
+                {isAdmin ? (
+                  <select
+                    id="ticket-priority"
+                    value={selectedTicket.priority}
+                    onChange={(event) =>
+                      handleUpdateTicketField("priority", event.target.value)
+                    }
+                    disabled={ticketUpdateLoading}
+                    className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2.5 text-sm text-slate-200 outline-none transition focus:border-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <option value="low">Low</option>
+                    <option value="medium">Medium</option>
+                    <option value="high">High</option>
+                    <option value="urgent">Urgent</option>
+                  </select>
+                ) : (
+                  <p className="text-sm font-medium text-slate-200">
+                    {formatLabel(selectedTicket.priority)}
+                  </p>
+                )}
               </div>
 
               <div>
@@ -677,9 +738,7 @@ const isAdmin = userRole === "admin";
                 <Sparkles className="h-5 w-5 text-indigo-400" />
               </div>
 
-              <h3 className="font-semibold text-white">
-                AI Support Workspace
-              </h3>
+              <h3 className="font-semibold text-white">AI Support Workspace</h3>
             </div>
 
             <p className="text-sm leading-6 text-slate-400">
