@@ -2,11 +2,11 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
-
 from app.database.connection import get_db
 from app.core.dependencies import get_current_user
-from app.models.user import User
+from app.models.user import User, UserRole
 from app.models.ticket import TicketStatus, TicketPriority
 from app.schemas.ticket import (
     TicketCreate,
@@ -143,11 +143,45 @@ def get_all_tickets(
         )
 
 
+# Get active support agents (admin only)
+@router.get(
+    "/admin/agents",
+    response_model=list[dict[str, str]],
+)
+def get_available_agents(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if current_user.role != UserRole.ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only administrators can view available agents.",
+        )
+
+    agents = db.scalars(
+        select(User)
+        .where(
+            User.role == UserRole.AGENT,
+            User.is_active.is_(True),
+        )
+        .order_by(User.full_name.asc())
+    ).all()
+
+    return [
+        {
+            "id": str(agent.id),
+            "full_name": agent.full_name,
+            "email": agent.email,
+        }
+        for agent in agents
+    ]
+
 # Get ticket by ID
 @router.get(
     "/{ticket_id}",
     response_model=TicketResponse,
 )
+
 def get_ticket_by_id(
     ticket_id: UUID,
     db: Session = Depends(get_db),

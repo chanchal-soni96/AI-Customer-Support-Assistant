@@ -1,3 +1,4 @@
+
 import axios from "axios";
 
 const api = axios.create({
@@ -8,6 +9,7 @@ const api = axios.create({
   withCredentials: true,
 });
 
+// Attach JWT token to every authenticated request.
 api.interceptors.request.use(
   (config) => {
     const token = localStorage.getItem("access_token");
@@ -21,6 +23,7 @@ api.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
+// Handle common API errors.
 api.interceptors.response.use(
   (response) => response,
   (error) => {
