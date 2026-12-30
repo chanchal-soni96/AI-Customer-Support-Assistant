@@ -25,8 +25,7 @@ const AppRoutes = () => {
         <Route element={<AppLayout />}>
           <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/tickets" element={<Tickets />} />
-          <Route path="/tickets/:id" element={<TicketDetails />} />
-          <Route path="/knowledge-base" element={<KnowledgeBase />} />
+          <Route path="/tickets/:ticketId" element={<TicketDetails />} />          <Route path="/knowledge-base" element={<KnowledgeBase />} />
         </Route>
       </Route>
 

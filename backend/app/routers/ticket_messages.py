@@ -6,13 +6,16 @@ from sqlalchemy.orm import Session
 
 from app.database.connection import get_db
 from app.core.dependencies import get_current_user
-from app.models.user import User
+from app.models.user import User, UserRole
 from app.schemas.ticket_message import (
     TicketMessageCreate,
     TicketMessageResponse,
 )
+from app.models.ticket import TicketStatus
 from app.services.ticket_message_service import TicketMessageService
+import logging
 
+logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/api/v1/tickets",
@@ -129,10 +132,14 @@ def generate_ai_response(
         )
 
     
-    except Exception:
+    except Exception as error:
+        logger.exception(
+            "AI response generation failed for ticket_id=%s",
+            ticket_id,
+        )
+
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="AI response generation is temporarily unavailable.",
-        )
-
+        ) from error
     
