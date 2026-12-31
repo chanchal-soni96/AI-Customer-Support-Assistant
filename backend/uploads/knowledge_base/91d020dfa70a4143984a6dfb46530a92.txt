@@ -1,0 +1,23 @@
+AI Customer Support Knowledge Base - Test Document
+
+1. Account Login Issues
+
+If a customer cannot log in, first verify their registered email address. Ask them to reset their password using the Forgot Password option. If the problem continues, escalate the issue to the support team.
+
+2. Payment Issues
+
+If a payment is successful but the order is not updated, ask the customer to provide their transaction ID. Verify the payment status before initiating any refund or escalation.
+
+3. Ticket Support
+
+Customers can create support tickets to report technical problems. Each ticket receives a unique ticket ID. Customers can track their ticket status from their dashboard.
+
+4. Account Security
+
+Never ask customers to share their passwords or authentication codes. Encourage customers to use strong passwords and enable additional account security where available.
+
+5. Support Escalation
+
+If an issue cannot be resolved by the first-level support agent, assign the ticket to the appropriate specialist or administrator.
+
+This document is created for testing PDF and TXT knowledge ingestion, text extraction, chunking, and embedding generation.
